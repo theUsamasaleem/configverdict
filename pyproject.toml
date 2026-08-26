@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "terraverdict"
+version = "0.1.0"
+description = "An automated semantic oracle for LLM-assisted IaC security repair"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Usama Saleem" }]
+keywords = ["terraform", "iac", "security", "llm", "static-analysis", "oracle"]
+classifiers = [
+    "Programming Language :: Python :: 3.10",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+]
+# The core engine is deliberately dependency-free so the artifact reproduces
+# anywhere python3 runs. Terraform, Checkov and LocalStack are external tools
+# used for corpus generation and Route B, not import-time dependencies.
+dependencies = []
+
+[project.scripts]
+tv = "tv.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["tv*"]
+
+[tool.setuptools.package-data]
+tv = ["py.typed"]
