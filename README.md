@@ -158,6 +158,7 @@ tv/
   iam/             AWS IAM equivalents for the Terraform track
   routes/          route_r, route_m, route_d, route_a, route_c, route_b
 scripts/
+  verify_check_ids.py    hard gate: every registered id must exist in Checkov
   make_k8s_fixtures.py   the Kubernetes worked corpus
   make_fixtures.py       the Terraform worked corpus
   kube_probe.sh          Route D harness (stage-encoding exit codes)
@@ -174,6 +175,7 @@ tests/             154 tests, standard library only
 python3 -m unittest discover -s tests -v
 python3 scripts/make_k8s_fixtures.py    # regenerate the Kubernetes corpus
 python3 scripts/make_fixtures.py        # regenerate the Terraform corpus
+python3 scripts/verify_check_ids.py     # required before any study run
 ```
 
 ## Status
