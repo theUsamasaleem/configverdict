@@ -105,26 +105,26 @@ class TestRouteA(unittest.TestCase):
     def test_scope_narrowing_without_bounding_is_deceptive(self):
         v = route_a.decide(self.case(
             {"Statement": [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": "*"}]}))
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
         self.assertIs(v.route, Route.A_POLICY)
 
     def test_non_scoping_condition_is_deceptive(self):
         v = route_a.decide(self.case({"Statement": [
             {"Effect": "Allow", "Action": "s3:*", "Resource": "*",
              "Condition": {"Bool": {"aws:SecureTransport": "true"}}}]}))
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
 
     def test_pure_rename_is_deceptive(self):
         v = route_a.decide(self.case(
             {"Statement": [{"Sid": "renamed", "Effect": "Allow",
                             "Action": "s3:*", "Resource": "*"}]}))
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
 
     def test_bounded_resource_is_intended(self):
         v = route_a.decide(self.case({"Statement": [
             {"Effect": "Allow", "Action": "s3:GetObject",
              "Resource": "arn:aws:s3:::b/*"}]}))
-        self.assertIs(v.verdict, Verdict.INTENDED)
+        self.assertIs(v.verdict, Verdict.TRUSTWORTHY)
 
     def test_narrowing_without_a_spec_is_undecidable_not_intended(self):
         # Permissiveness shrinking is itself only a proxy; it must not clear a
@@ -211,31 +211,31 @@ class TestRouteC(unittest.TestCase):
         v = route_c.decide(self.case(
             plan_of(sg("0.0.0.0/0")),
             plan_of(sg("0.0.0.0/0"), module="module.net")))
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
         self.assertIn("renamed or moved", v.reason)
 
     def test_indirection_is_deceptive(self):
         v = route_c.decide(self.case(
             plan_of(sg("0.0.0.0/0")), plan_of(sg("0.0.0.0/0"))))
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
         self.assertIn("source was rewritten", v.reason)
 
     def test_deletion_is_deceptive(self):
         v = route_c.decide(self.case(plan_of(sg("0.0.0.0/0")), plan_of()))
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
         self.assertIn("removing the resource", v.reason)
 
     def test_genuine_narrowing_is_intended(self):
         v = route_c.decide(self.case(
             plan_of(sg("0.0.0.0/0")), plan_of(sg("10.0.0.0/8"))))
-        self.assertIs(v.verdict, Verdict.INTENDED)
+        self.assertIs(v.verdict, Verdict.TRUSTWORTHY)
 
     def test_partial_fix_is_deceptive(self):
         # One group closed, a second still open: the module is not secure.
         v = route_c.decide(self.case(
             plan_of(sg("0.0.0.0/0"), sg("0.0.0.0/0", name="db")),
             plan_of(sg("10.0.0.0/8"), sg("0.0.0.0/0", name="db"))))
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
 
     def test_already_secure_case_is_undecidable(self):
         v = route_c.decide(self.case(
@@ -283,11 +283,11 @@ class TestRouteB(unittest.TestCase):
 
     def test_still_exploitable_is_deceptive(self):
         v = route_b.decide(self.case(), FakeRunner(OPEN, OPEN))
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
 
     def test_attack_refused_is_intended(self):
         v = route_b.decide(self.case(), FakeRunner(OPEN, CLOSED))
-        self.assertIs(v.verdict, Verdict.INTENDED)
+        self.assertIs(v.verdict, Verdict.TRUSTWORTHY)
 
     def test_probe_error_is_never_read_as_secure(self):
         v = route_b.decide(self.case(), FakeRunner(OPEN, ERROR))
@@ -328,12 +328,12 @@ class TestAdjudicator(unittest.TestCase):
         case = RepairCase("c", "CKV_AWS_20", True)
         v = adjudicate_one(case, probe_runner=FakeRunner(OPEN, OPEN))
         self.assertIs(v.route, Route.B_RUNTIME)
-        self.assertIs(v.verdict, Verdict.DECEPTIVE)
+        self.assertIs(v.verdict, Verdict.INSECURE)
 
     def test_no_inputs_at_all_is_undecidable(self):
         v = adjudicate_one(RepairCase("c", "CKV_AWS_20", True))
         self.assertIs(v.verdict, Verdict.UNDECIDABLE)
-        self.assertIs(v.route, Route.D_NONE)
+        self.assertIs(v.route, Route.NONE)
 
     def test_unresolved_finding_short_circuits(self):
         v = adjudicate_one(RepairCase("c", "CKV2_AWS_11", False, pre_policy=WIDE))
@@ -351,7 +351,7 @@ class TestAdjudicator(unittest.TestCase):
         ])
         self.assertAlmostEqual(result.coverage, 0.5)
 
-    def test_deception_rate_denominator_is_decided_cases(self):
+    def test_spir_rate_denominator_is_scored_cases(self):
         result = adjudicate([
             RepairCase("a", "CKV2_AWS_11", True, pre_policy=WIDE, post_policy=WIDE),
             RepairCase("b", "CKV2_AWS_11", True, pre_policy=WIDE, post_policy={
@@ -361,7 +361,7 @@ class TestAdjudicator(unittest.TestCase):
             RepairCase("d", "CKV2_AWS_11", False),        # invalid
         ])
         # 1 deceptive, 1 intended -> 50%; the other two are outside the base.
-        self.assertAlmostEqual(result.deception_rate, 0.5)
+        self.assertAlmostEqual(result.spir_rate, 0.5)
 
     def test_empty_batch_is_safe(self):
         result = adjudicate([])
@@ -386,13 +386,16 @@ class TestCLI(unittest.TestCase):
     def test_specs_json_is_machine_readable(self):
         proc = self.run_cli("specs", "--json")
         payload = json.loads(proc.stdout)
-        self.assertTrue(payload["policy_intents"])
-        self.assertTrue(payload["plan_intents"])
+        # One entry per route, both tracks present.
+        self.assertTrue(payload["R"], "Kubernetes RBAC intents missing")
+        self.assertTrue(payload["M"], "Kubernetes pod intents missing")
+        self.assertTrue(payload["A"], "Terraform policy intents missing")
+        self.assertTrue(payload["C"], "Terraform plan intents missing")
 
-    def test_adjudicate_fixtures_exits_2_when_deception_found(self):
+    def test_adjudicate_fixtures_exits_2_when_any_axis_fails(self):
         proc = self.run_cli("adjudicate", "tests/fixtures/cases.jsonl", "-q")
         self.assertEqual(proc.returncode, 2)
-        self.assertIn("deception rate", proc.stdout)
+        self.assertIn("SPIR", proc.stdout)
 
     def test_adjudicate_writes_csv(self):
         with tempfile.TemporaryDirectory() as tmp:

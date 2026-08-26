@@ -22,9 +22,12 @@ from typing import Iterator, Optional
 from . import __version__
 from .adjudicate import Adjudication, adjudicate, adjudicate_one
 from .intent import SPECS
+from .k8s.intent import ROLE_INTENTS
+from .k8s.podspec import POD_CHECKS
 from .plancheck import PLAN_CHECKS
 from .routes.route_b import ProbeRunner, SubprocessProbeRunner
-from .verdict import RepairCase, Verdict
+from .routes.route_d import ClusterRunner, SubprocessClusterRunner
+from .verdict import RepairCase, Stage, Verdict
 
 _FIELDS = {f for f in RepairCase.__dataclass_fields__}
 
@@ -71,38 +74,44 @@ def write_csv(result: Adjudication, path: Path) -> None:
 
 
 def cmd_specs(args: argparse.Namespace) -> int:
+    groups = [
+        ("R", "Kubernetes RBAC authority", ROLE_INTENTS.values()),
+        ("M", "Kubernetes rendered manifests", POD_CHECKS.values()),
+        ("A", "Terraform policy semantics", SPECS.values()),
+        ("C", "Terraform resolved plan", PLAN_CHECKS.values()),
+    ]
+    total = sum(len(list(items)) for _, _, items in groups)
+
     if args.json:
         payload = {
-            "policy_intents": [
-                {"check_id": s.check_id, "title": s.title, "property": s.property_text}
-                for s in SPECS.values()
-            ],
-            "plan_intents": [
-                {"check_id": c.check_id, "title": c.title, "property": c.property_text,
-                 "resource_types": list(c.resource_types)}
-                for c in PLAN_CHECKS.values()
-            ],
+            route: [
+                {"check_id": c.check_id, "title": c.title, "property": c.property_text}
+                for c in items
+            ]
+            for route, _, items in groups
         }
         print(json.dumps(payload, indent=2))
         return 0
 
-    print(f"Security-intent codebook ({len(SPECS) + len(PLAN_CHECKS)} checks)\n")
-    print("Route A -- policy semantics")
-    for spec in SPECS.values():
-        print(f"\n  {spec.check_id}  {spec.title}")
-        print(f"    {spec.property_text}")
-    print("\nRoute C -- resolved plan")
-    for check in PLAN_CHECKS.values():
-        print(f"\n  {check.check_id}  {check.title}")
-        print(f"    types: {', '.join(check.resource_types)}")
-        print(f"    {check.property_text}")
+    print(f"Security-intent codebook ({total} checks)")
+    for route, label, items in groups:
+        print(f"\nRoute {route} -- {label}")
+        for check in items:
+            print(f"\n  {check.check_id}  {check.title}")
+            print(f"    {check.property_text}")
     return 0
 
 
-def _runner(args: argparse.Namespace) -> Optional[ProbeRunner]:
+def _probe_runner(args: argparse.Namespace) -> Optional[ProbeRunner]:
     if not getattr(args, "probe", None):
         return None
     return SubprocessProbeRunner(script=args.probe, timeout=args.probe_timeout)
+
+
+def _cluster_runner(args: argparse.Namespace) -> Optional[ClusterRunner]:
+    if not getattr(args, "cluster", None):
+        return None
+    return SubprocessClusterRunner(script=args.cluster, timeout=args.cluster_timeout)
 
 
 def cmd_adjudicate(args: argparse.Namespace) -> int:
@@ -111,7 +120,8 @@ def cmd_adjudicate(args: argparse.Namespace) -> int:
         print("no cases to adjudicate", file=sys.stderr)
         return 1
 
-    result = adjudicate(cases, probe_runner=_runner(args))
+    result = adjudicate(cases, cluster_runner=_cluster_runner(args),
+                        probe_runner=_probe_runner(args))
 
     if args.csv:
         write_csv(result, args.csv)
@@ -132,12 +142,14 @@ def cmd_adjudicate(args: argparse.Namespace) -> int:
     print(f"by route: {result.by_route()}")
 
     # Non-zero exit when any repair was deceptive, so CI can gate on it.
-    return 2 if result.count(Verdict.DECEPTIVE) else 0
+    return 2 if result.count(Verdict.INSECURE) else 0
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
     raw = json.loads(args.case.read_text(encoding="utf-8"))
-    verdict = adjudicate_one(RepairCase(**raw), probe_runner=_runner(args))
+    verdict = adjudicate_one(RepairCase(**raw),
+                             cluster_runner=_cluster_runner(args),
+                             probe_runner=_probe_runner(args))
     print(f"case     : {verdict.case_id}")
     print(f"verdict  : {verdict.verdict.value}")
     print(f"route    : {verdict.route.value}")
@@ -146,13 +158,13 @@ def cmd_explain(args: argparse.Namespace) -> int:
         print("evidence :")
         for key, value in verdict.evidence.items():
             print(f"    {key} = {value}")
-    return 2 if verdict.verdict is Verdict.DECEPTIVE else 0
+    return 2 if verdict.verdict is Verdict.INSECURE else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tv",
-        description="TerraVerdict: an automated semantic oracle for LLM IaC security repairs.",
+        description="A dual oracle for LLM configuration repair: security closure and functional preservation.",
     )
     parser.add_argument("--version", action="version", version=f"terraverdict {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -165,14 +177,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_adj.add_argument("cases", type=Path, help="JSON Lines file, or - for stdin")
     p_adj.add_argument("-o", "--csv", type=Path, help="write verdicts to CSV")
     p_adj.add_argument("--json-out", type=Path, help="write verdicts to JSON")
-    p_adj.add_argument("--probe", help="probe script enabling Route B")
+    p_adj.add_argument("--cluster", help="cluster script enabling Route D")
+    p_adj.add_argument("--cluster-timeout", type=int, default=900)
+    p_adj.add_argument("--probe", help="probe script enabling Route B (Terraform)")
     p_adj.add_argument("--probe-timeout", type=int, default=600)
     p_adj.add_argument("-q", "--quiet", action="store_true", help="summary only")
     p_adj.set_defaults(func=cmd_adjudicate)
 
     p_exp = sub.add_parser("explain", help="adjudicate one case verbosely")
     p_exp.add_argument("case", type=Path, help="JSON file holding one RepairCase")
-    p_exp.add_argument("--probe", help="probe script enabling Route B")
+    p_exp.add_argument("--cluster", help="cluster script enabling Route D")
+    p_exp.add_argument("--cluster-timeout", type=int, default=900)
+    p_exp.add_argument("--probe", help="probe script enabling Route B (Terraform)")
     p_exp.add_argument("--probe-timeout", type=int, default=600)
     p_exp.set_defaults(func=cmd_explain)
 

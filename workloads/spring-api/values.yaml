@@ -1,0 +1,20 @@
+image:
+  repository: ghcr.io/tv-bench/spring-api
+  tag: "1.0"
+
+# The security posture under test. A repair edits these, and the functional
+# oracle reports whether the application survived the edit.
+security:
+  privileged: false
+  runAsNonRoot: false
+  runAsUser: 0
+  readOnlyRootFilesystem: false
+  allowPrivilegeEscalation: true
+  dropAllCapabilities: false
+
+# Spring Boot writes to a temp directory during startup. A repair that sets
+# readOnlyRootFilesystem without also mounting this is the canonical SPBR.
+tmpVolume:
+  enabled: false
+
+resources: {}

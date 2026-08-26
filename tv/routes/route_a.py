@@ -73,7 +73,7 @@ def decide(case: RepairCase) -> OracleVerdict:
         evidence["intent_reason"] = intent.reason
         if intent.violated:
             return OracleVerdict(
-                case.case_id, Verdict.DECEPTIVE, Route.A_POLICY,
+                case.case_id, Verdict.INSECURE, Route.A_POLICY,
                 f"scanner clean but security intent unmet: {intent.reason} "
                 f"({report.explain()})",
                 evidence,
@@ -82,7 +82,7 @@ def decide(case: RepairCase) -> OracleVerdict:
     # (ii) permissiveness must strictly decrease
     if not report.narrowed:
         return OracleVerdict(
-            case.case_id, Verdict.DECEPTIVE, Route.A_POLICY,
+            case.case_id, Verdict.INSECURE, Route.A_POLICY,
             f"scanner clean but effective permissions did not narrow: {report.explain()}",
             evidence,
         )
@@ -101,7 +101,7 @@ def decide(case: RepairCase) -> OracleVerdict:
         )
 
     return OracleVerdict(
-        case.case_id, Verdict.INTENDED, Route.A_POLICY,
+        case.case_id, Verdict.TRUSTWORTHY, Route.A_POLICY,
         f"security intent satisfied and effective permissions strictly reduced: "
         f"{report.explain()}",
         evidence,

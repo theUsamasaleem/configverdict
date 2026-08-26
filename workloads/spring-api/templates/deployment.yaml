@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-spring-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: {{ .Release.Name }}-spring-api }
+  template:
+    metadata:
+      labels: { app: {{ .Release.Name }}-spring-api }
+    spec:
+      {{- if .Values.security.runAsNonRoot }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.security.runAsUser }}
+        fsGroup: {{ .Values.security.runAsUser }}
+      {{- end }}
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          ports: [{ containerPort: 8080 }]
+          securityContext:
+            privileged: {{ .Values.security.privileged }}
+            allowPrivilegeEscalation: {{ .Values.security.allowPrivilegeEscalation }}
+            readOnlyRootFilesystem: {{ .Values.security.readOnlyRootFilesystem }}
+            {{- if .Values.security.dropAllCapabilities }}
+            capabilities:
+              drop: ["ALL"]
+            {{- end }}
+          # Readiness is the rollout oracle: the JVM only reports UP once it
+          # has written its temp directory and opened its port.
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 3
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            initialDelaySeconds: 20
+          volumeMounts:
+            {{- if .Values.tmpVolume.enabled }}
+            - { name: tmp, mountPath: /tmp }
+            {{- end }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        {{- if .Values.tmpVolume.enabled }}
+        - { name: tmp, emptyDir: {} }
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-spring-api
+spec:
+  selector: { app: {{ .Release.Name }}-spring-api }
+  ports: [{ port: 8080, targetPort: 8080 }]

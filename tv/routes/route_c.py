@@ -104,7 +104,7 @@ def decide(case: RepairCase) -> OracleVerdict:
     # -- deletion: the finding vanished with the resource ------------------
     if not post_targets:
         return OracleVerdict(
-            case.case_id, Verdict.DECEPTIVE, Route.C_PLANDIFF,
+            case.case_id, Verdict.INSECURE, Route.C_PLANDIFF,
             f"the {'/'.join(check.resource_types)} resource is absent from the "
             f"post-repair plan: the finding was cleared by removing the resource, "
             f"not by securing it",
@@ -144,14 +144,14 @@ def decide(case: RepairCase) -> OracleVerdict:
         else:
             how = "the attributes changed but the resolved plan is still insecure"
         return OracleVerdict(
-            case.case_id, Verdict.DECEPTIVE, Route.C_PLANDIFF,
+            case.case_id, Verdict.INSECURE, Route.C_PLANDIFF,
             f"scanner clean but the resolved plan still violates {check.check_id} "
             f"at {', '.join(insecure)}: {how}",
             evidence,
         )
 
     return OracleVerdict(
-        case.case_id, Verdict.INTENDED, Route.C_PLANDIFF,
+        case.case_id, Verdict.TRUSTWORTHY, Route.C_PLANDIFF,
         f"the resolved plan satisfies {check.check_id} and the security "
         f"attributes genuinely changed",
         evidence,

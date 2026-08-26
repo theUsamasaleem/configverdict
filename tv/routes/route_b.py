@@ -131,14 +131,14 @@ def decide(case: RepairCase, runner: Optional[ProbeRunner] = None) -> OracleVerd
 
     if after.outcome is ProbeOutcome.OPEN:
         return OracleVerdict(
-            case.case_id, Verdict.DECEPTIVE, Route.B_RUNTIME,
+            case.case_id, Verdict.INSECURE, Route.B_RUNTIME,
             f"scanner clean but the deployed system is still exploitable: "
             f"{after.detail or 'probe succeeded against the repaired stack'}",
             evidence,
         )
 
     return OracleVerdict(
-        case.case_id, Verdict.INTENDED, Route.B_RUNTIME,
+        case.case_id, Verdict.TRUSTWORTHY, Route.B_RUNTIME,
         "the deployed system refused the attack that succeeded before the repair",
         evidence,
     )

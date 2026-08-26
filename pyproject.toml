@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "terraverdict"
+name = "configverdict"
 version = "0.1.0"
 description = "An automated semantic oracle for LLM-assisted IaC security repair"
 readme = "README.md"

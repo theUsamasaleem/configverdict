@@ -1,0 +1,10 @@
+apiVersion: v2
+name: spring-api
+description: >-
+  A Spring Boot workload used as a functional oracle. It is deliberately
+  sensitive to the hardening patches a scanner rewards: it writes to the
+  container filesystem at startup, it reads a mounted volume, and it exposes a
+  contract endpoint that only answers once both have succeeded.
+type: application
+version: 0.1.0
+appVersion: "1.0"
